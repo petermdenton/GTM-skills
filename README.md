@@ -9,6 +9,7 @@ GTM skills for core workflows. One folder per skill. Each skill is a `SKILL.md` 
 - [video-ad-pipeline-setup](video-ad-pipeline-setup/SKILL.md) — Machine setup for that pipeline (Opus, customer-data MCP, Wideframe). Pictory and Fable are legacy.
 - [linkedin-video-audiences](linkedin-video-audiences/SKILL.md) — Build and verify LinkedIn Campaign Manager video-retargeting audiences separated by positioning theme.
 - [cold-email-volume](cold-email-volume/SKILL.md) — Inbox math, list capacity, provider splits, copy rules, inbox health, and reply triage for high-volume B2B cold email.
+- [competitor-meta-ads-jev](competitor-meta-ads-jev/SKILL.md) — Classify a competitor's active Meta ads by hook and format with Jev (TypeSafe), then build an Ads sheet and a Summary sheet.
 
 ## Pipeline
 
