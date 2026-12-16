@@ -155,18 +155,26 @@ For format, count column D instead of B. Compare the top 50 with ranks 201+, sin
 
 ### Multi-advertiser sheets
 - **Ads** sheet: one combined sheet. Keep the 12 columns above in the same order and add `Advertiser` as column **M**, so the column letters in the formulas don't move. `Rank` is the advertiser's own rank.
-- **Summary** sheet: one block per advertiser (or one tab per advertiser, `Summary – Ramp`), with every formula filtered by advertiser. With the advertiser's name in `$B$1`:
+- **Summary** sheets: one tab per advertiser, named `Summary – <Advertiser>`. Put the advertiser's name in `B1` of each tab and the labels from A3 down, as in the single-advertiser Summary. Every formula is filtered by that tab's `$B$1`, so the same formulas work on every tab:
 ```
 Ads:        =COUNTIFS(Ads!B:B, A3, Ads!M:M, $B$1)
-Share:      =B3/COUNTIF(Ads!M:M, $B$1)
+Share:      =IF(COUNTIF(Ads!M:M, $B$1)=0, "N/A", B3/COUNTIF(Ads!M:M, $B$1))
 Ranks 1-50: =COUNTIFS(Ads!B:B, A3, Ads!A:A, "<=50", Ads!M:M, $B$1)
 Ranks 201+: =COUNTIFS(Ads!B:B, A3, Ads!A:A, ">200", Ads!M:M, $B$1)
 ```
+  Don't stack several advertisers' blocks on one tab: a copied block would still point at the same `$B$1` and repeat the first advertiser's numbers.
 - **Comparison** sheet: labels down column A (starting in A3), advertisers across row 2 (starting in B2). Each cell is that advertiser's share of the label:
 ```
-=COUNTIFS(Ads!$B:$B, $A3, Ads!$M:$M, B$2) / COUNTIF(Ads!$M:$M, B$2)
+=IF(COUNTIF(Ads!$M:$M, B$2)=0, "N/A",
+    COUNTIFS(Ads!$B:$B, $A3, Ads!$M:$M, B$2) / COUNTIF(Ads!$M:$M, B$2))
 ```
-  Add a second block for format (column D) and, if useful, a top-50-only block by adding `Ads!$A:$A, "<=50"` to both counts. Put the per-advertiser status rows from Multi-advertiser mode under the table.
+  Add a second block for format (count column `$D:$D` instead of `$B:$B`). If useful, add a top-50-only block, which needs `COUNTIFS` in the denominator too:
+```
+=IF(COUNTIFS(Ads!$M:$M, B$2, Ads!$A:$A, "<=50")=0, "N/A",
+    COUNTIFS(Ads!$B:$B, $A3, Ads!$M:$M, B$2, Ads!$A:$A, "<=50")
+    / COUNTIFS(Ads!$M:$M, B$2, Ads!$A:$A, "<=50"))
+```
+  Put the per-advertiser status rows from Multi-advertiser mode under the table. "N/A" marks an advertiser with no loaded ads (skipped or `no_active_ads`), which is different from a real 0%.
 - Share is a fairer comparison than raw counts, since advertisers run very different numbers of ads. Note any advertiser with fewer than ~30 loaded ads as a small sample.
 
 ## Step 6 (optional): Findings to share
