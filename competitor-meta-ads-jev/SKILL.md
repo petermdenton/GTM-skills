@@ -1,22 +1,51 @@
 ---
 name: competitor-meta-ads-jev
-description: Classify a competitor's active Meta ads by hook and format with Jev (TypeSafe), then build an Ads sheet and a Summary sheet. Use when asked to analyze, audit, or benchmark a competitor's Facebook/Instagram ads.
+description: Classify one or more competitors' active Meta ads by hook and format with Jev (TypeSafe), then build Ads, Summary, and (for several advertisers) Comparison sheets. Use when asked to analyze, audit, or benchmark one competitor's or a list of competitors' Facebook/Instagram ads.
 ---
 
 # Competitor Meta ad analysis with Jev
 
 ## Goal
-Turn one competitor's active US Meta ads into:
+Turn one competitor's, or a list of competitors', active US Meta ads into:
 1. An **Ads** sheet with one row per ad, showing its hook and format as Jev labeled them.
 2. A **Summary** sheet that counts hooks and formats, overall and by impression rank.
-3. Optionally, 3–4 findings ready to share.
+3. In multi-advertiser mode, a **Comparison** sheet that sets the advertisers side by side.
+4. Optionally, 3–4 findings ready to share.
 
 ## Inputs (ask the user for anything missing)
+Provide **either** a single advertiser **or** an `ADVERTISERS` array.
+
+Single advertiser:
 - `COMPETITOR`: brand name and what it sells.
 - `PAGE_ID`: the brand's Facebook Page ID. To find it, search the brand in the [Meta Ad Library](https://www.facebook.com/ads/library/), open its page's ads, and copy the number after `view_all_page_id=` in the URL.
-- `SCOPE`: `top25` for a quick test or `all` for the full analysis. Default to `all`.
-- Access to the Jev playground at https://console.typesafe.ai/playground with `jev-latest` selected and a positive balance. Use the API instead for runs above a few hundred ads (see Scaling).
+
+Multiple advertisers (optional):
+- `ADVERTISERS`: an array with one object per advertiser. `page_id` is optional; if it's missing, look it up in the Ad Library as above and confirm the match with the user before pulling ads.
+```json
+[
+  { "name": "Ramp",   "sells": "corporate cards and spend management", "page_id": "123456789" },
+  { "name": "Brex",   "sells": "corporate cards and spend management", "page_id": "987654321" },
+  { "name": "Mercury","sells": "business banking" }
+]
+```
+
+Shared:
+- `SCOPE`: `top25` for a quick test or `all` for the full analysis. Default to `all`. In multi-advertiser mode, `SCOPE` applies to each advertiser unless an object sets its own `"scope"`.
+- Access to the Jev playground at https://console.typesafe.ai/playground with `jev-latest` selected and a positive balance. Use the API instead for runs above a few hundred ads, which a list of advertisers usually reaches (see Scaling).
 - The spreadsheet that will hold the output.
+
+## Multi-advertiser mode
+When `ADVERTISERS` is given, work through the list one advertiser at a time, running Steps 1–4 in full for each before moving to the next. Then build the sheets once, in Step 5, from all of them.
+
+1. **Lock one label set before the first advertiser.** Build the hook and format criteria (Step 3) once, adapted to the category the advertisers share, and reuse them unchanged for every advertiser. Changing options mid-list makes the Comparison sheet meaningless. If the advertisers sell very different things and one set won't fit, tell the user and ask whether to split them into separate lists.
+2. **Normalize the list.** Give each advertiser a short slug (`ramp`, `brex`) and resolve any missing `page_id`. Drop exact duplicates of a `page_id`.
+3. **Loop.** For each advertiser in order:
+   - Run Step 1 (pull) and Step 2 (clean and dedupe) using that advertiser's `page_id` and scope. `rank` restarts at 1 for each advertiser.
+   - Prefix unique IDs and State keys with the slug so they never collide: `ramp_U1`, `ramp_ad_001`.
+   - Run Step 3 and Step 4 with that advertiser's name and what it sells in the State `context`. Keep each batch to one advertiser; don't mix advertisers in a run.
+   - Record a status row: `Advertiser | Page ID | ~N results | Loaded | Unique versions | Jev runs | Status | Notes`.
+4. **Don't stop the list on one failure.** If an advertiser's page can't be found, shows 0 active US ads, or the pull stalls, mark its status (`not_found`, `no_active_ads`, `partial`) with a note and move on to the next one. Report every skipped or partial advertiser at the end.
+5. **Resume, don't restart.** Keep the status rows and recorded Jev answers as you go. If the work is interrupted, pick up at the first advertiser not marked `done`, and don't re-run advertisers already finished, so all labels come from the same pass.
 
 ## Step 1: Pull the ads
 Open this URL with `PAGE_ID` filled in. It shows active US ads sorted by impressions, highest first:
@@ -124,6 +153,30 @@ Ranks 201+: =COUNTIFS(Ads!B:B, A3, Ads!A:A, ">200")
 ```
 For format, count column D instead of B. Compare the top 50 with ranks 201+, since that's usually where the story is. In the Ramp run, offers made up 28% of the top 50 but only 11% of ranks 201+.
 
+### Multi-advertiser sheets
+- **Ads** sheet: one combined sheet. Keep the 12 columns above in the same order and add `Advertiser` as column **M**, so the column letters in the formulas don't move. `Rank` is the advertiser's own rank.
+- **Summary** sheets: one tab per advertiser, named `Summary – <Advertiser>`. Put the advertiser's name in `B1` of each tab and the labels from A3 down, as in the single-advertiser Summary. Every formula is filtered by that tab's `$B$1`, so the same formulas work on every tab:
+```
+Ads:        =COUNTIFS(Ads!B:B, A3, Ads!M:M, $B$1)
+Share:      =IF(COUNTIF(Ads!M:M, $B$1)=0, "N/A", B3/COUNTIF(Ads!M:M, $B$1))
+Ranks 1-50: =COUNTIFS(Ads!B:B, A3, Ads!A:A, "<=50", Ads!M:M, $B$1)
+Ranks 201+: =COUNTIFS(Ads!B:B, A3, Ads!A:A, ">200", Ads!M:M, $B$1)
+```
+  Don't stack several advertisers' blocks on one tab: a copied block would still point at the same `$B$1` and repeat the first advertiser's numbers.
+- **Comparison** sheet: labels down column A (starting in A3), advertisers across row 2 (starting in B2). Each cell is that advertiser's share of the label:
+```
+=IF(COUNTIF(Ads!$M:$M, B$2)=0, "N/A",
+    COUNTIFS(Ads!$B:$B, $A3, Ads!$M:$M, B$2) / COUNTIF(Ads!$M:$M, B$2))
+```
+  Add a second block for format (count column `$D:$D` instead of `$B:$B`). If useful, add a top-50-only block, which needs `COUNTIFS` in the denominator too:
+```
+=IF(COUNTIFS(Ads!$M:$M, B$2, Ads!$A:$A, "<=50")=0, "N/A",
+    COUNTIFS(Ads!$B:$B, $A3, Ads!$M:$M, B$2, Ads!$A:$A, "<=50")
+    / COUNTIFS(Ads!$M:$M, B$2, Ads!$A:$A, "<=50"))
+```
+  Put the per-advertiser status rows from Multi-advertiser mode under the table. "N/A" marks an advertiser with no loaded ads (skipped or `no_active_ads`), which is different from a real 0%.
+- Share is a fairer comparison than raw counts, since advertisers run very different numbers of ads. Note any advertiser with fewer than ~30 loaded ads as a small sample.
+
 ## Step 6 (optional): Findings to share
 - Pick 3–4 findings and back each one with a single number, such as "1 in 4 ads opens with proof".
 - Make one 16:9 image per finding at 1600×900, which shows uncropped on X.
@@ -135,10 +188,11 @@ For format, count column D instead of B. Compare the top 50 with ranks 201+, sin
 - Jev sees text only, so format labels for video ads are inferences from the copy. To judge the visuals, upload the creatives as image assets.
 - Answers under 60% confidence can flip between runs. Treat them as ties.
 - Scrub UI labels before sending, or they skew the answers.
-- In the final output, report the "~N results" count next to the number of ads you actually loaded.
+- In the final output, report the "~N results" count next to the number of ads you actually loaded, for every advertiser.
+- In multi-advertiser mode, never compare advertisers labeled with different criteria sets or in different passes.
 
 ## Scaling
-For more than a few hundred ads, or for recurring runs across several competitors, create a key on the TypeSafe **API Keys** page and send the same State and Questions from a script. Check TypeSafe's docs for the endpoint and request format. Watch the **Usage** page.
+For more than a few hundred ads, or for an `ADVERTISERS` list, create a key on the TypeSafe **API Keys** page and send the same State and Questions from a script that loops over the advertisers and their batches. Check TypeSafe's docs for the endpoint and request format. Before starting a list, estimate the total unique versions across advertisers and confirm the balance covers it. Watch the **Usage** page.
 
 ## Reference run
 Ramp: about 560 results listed and 538 loaded, which deduped to 272 unique versions. The analysis took 7 playground runs.
