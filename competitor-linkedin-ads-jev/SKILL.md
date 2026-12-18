@@ -59,32 +59,35 @@ For a custom window, use the Date filter's "Select date range" in the page inste
 - Record the "N ads match your search criteria" count. It includes other advertisers that matched the fuzzy name search, so it is an upper bound.
 - Scroll to the bottom repeatedly; each scroll loads about 24 cards. Stop when no new cards load.
 - For every card, capture:
-  - `order`: its position in the newest-first list, starting at 1
+  - `list_position`: its position in the newest-first search results, starting at 1 (used only to keep recency order; it is not the final `order`)
   - `ad_id`: the number in the card's `/ad-library/detail/AD_ID` link, stored as text
   - `card_name`: the name at the top of the card (a company, or a person for thought-leader ads)
   - `promoted_by`: the company in "Promoted by COMPANY", if the card shows it
   - `preview`: the card's visible text (headline, truncated body, CTA)
-- If `SCOPE` is above ~300 ads, tell the user how many detail pages Step 2 needs and roughly how long it will take before going on.
 - If the loaded count stalls below N, record the gap. Don't claim you have every ad.
-- Apply `SCOPE`.
+- Don't apply `SCOPE` yet. The results include other advertisers, so a cap here would cut the competitor's ads, not the search results. Scope is applied in Step 2, after filtering.
 
 **Rate limits.** Load pages one at a time, never in parallel, and pause about 3–5 seconds between detail pages. If a page comes back with HTTP 429 or a blank body, stop, wait several minutes, then resume from the last ad you finished. Don't retry in a tight loop; that extends the lockout.
 
 **Finding `COMPANY_ID`.** Open the detail page of any ad that is clearly the competitor's. Its advertiser link is `linkedin.com/company/COMPANY_ID`. Confirm with the user if more than one company with a similar name shows up.
 
-## Step 2: Open details, filter, clean, and dedupe
-1. **Open the detail page** (`https://www.linkedin.com/ad-library/detail/AD_ID`) for each card and capture:
+## Step 2: Filter, open details, scope, clean, and dedupe
+Work through the cards in `list_position` order (newest first).
+
+1. **Pre-filter on the card.** Set aside every card whose `card_name` isn't the competitor and that doesn't show "Promoted by COMPETITOR". These can't be the competitor's ads, so they don't need a detail page. Count them as dropped. Keep every other card as a candidate; the card alone doesn't prove the advertiser or payer.
+2. **Open the detail page** (`https://www.linkedin.com/ad-library/detail/AD_ID`) for **each** candidate, one at a time, and capture:
    - `linkedin_format`: the format under "About the ad"
    - `advertiser`: the "Advertiser" value, and the `/company/` ID it links to when there is one
    - `paid_for_by`: the "Paid for by" value
    - `copy`: the full body, headline, and CTA headline, joined with ` | `
-2. **Filter to the competitor.** Keep an ad when its advertiser company ID is `COMPANY_ID`, or its advertiser or payer is the competitor and the card shows "Promoted by COMPETITOR". Drop everything else and count how many you dropped.
-3. **Label the ad type.** `company` when the advertiser is the company page; `thought_leader` when the advertiser is a person promoted by the company. Drop `thought_leader` ads if `INCLUDE_THOUGHT_LEADERS` is `false`.
-4. **Clean the copy.** Remove "…see more", "Learn more" and other CTA button labels, "Promoted", "Promoted by …", the "this ad may have multiple versions" notice, and any person's headline line on thought-leader ads.
-5. **Dedupe.** Group ads whose `advertiser`, `linkedin_format`, and cleaned `copy` are identical. Give each unique version an ID (`U1`, `U2`, ...) and record every ad that shares it.
-6. Send only the unique versions to Jev. Jev reads text only, so identical copy gets identical answers.
-
-Shortcut for large pulls (above ~300 ads in scope): group cards by `card_name` plus `preview` first, open one detail page per group, and apply its result to the whole group. Say in the output that you used this shortcut, since two ads can share a preview and still differ later in the copy or in format.
+   Never copy one ad's detail result onto another ad, even when their cards look identical: a creator can run matching posts promoted by different companies.
+3. **Confirm the advertiser.** Keep an ad when its advertiser company ID is `COMPANY_ID`, or when the card shows "Promoted by COMPETITOR" and its advertiser or payer on the detail page is the competitor. Drop everything else and add it to the dropped count.
+4. **Label the ad type.** `company` when the advertiser is the company page; `thought_leader` when the advertiser is a person promoted by the company. Drop `thought_leader` ads now if `INCLUDE_THOUGHT_LEADERS` is `false`.
+5. **Number the kept ads.** Give the kept ads `order` 1, 2, 3, ... consecutively in `list_position` order, so `order` 1 is the competitor's newest kept ad. The Summary's "Newest 50" counts depend on this.
+6. **Apply `SCOPE`.** For `newest100`, keep `order` 1–100. You can stop opening detail pages once 100 ads are kept. If `all` would mean more than ~300 detail pages, tell the user the count and roughly how long it will take before opening them.
+7. **Clean the copy.** Remove "…see more", "Learn more" and other CTA button labels, "Promoted", "Promoted by …", the "this ad may have multiple versions" notice, and any person's headline line on thought-leader ads.
+8. **Dedupe.** Only now, after filtering and scoping, group ads whose `advertiser`, `linkedin_format`, and cleaned `copy` are identical. Give each unique version an ID (`U1`, `U2`, ...) and record every ad that shares it.
+9. Send only the unique versions to Jev. Jev reads text only, so identical copy gets identical answers.
 
 ## Step 3: Build the questions
 For each unique version, ask two `choice` questions with mutually exclusive options. Each question asks for the **primary** angle. Include **every** option in each question's `criteria`. Adapt the option descriptions to the competitor's category.
@@ -156,7 +159,7 @@ When `ADVERTISERS` is given, work through the list one advertiser at a time, run
 1. **Lock one label set before the first advertiser.** Build the hook and style criteria once and reuse them unchanged for every advertiser. If the advertisers sell very different things and one set won't fit, tell the user and ask whether to split them into separate lists.
 2. **Normalize the list.** Give each advertiser a short slug (`acme`, `globex`) and resolve any missing `company_id`. Drop exact duplicates of a `company_id`.
 3. **Loop.** For each advertiser in order:
-   - Run Step 1 and Step 2 with that advertiser's name, `company_id`, and scope. `order` restarts at 1 for each advertiser.
+   - Run Step 1 and Step 2 with that advertiser's name, `company_id`, and scope. `order` restarts at 1 for each advertiser's kept ads.
    - Keep the same `WINDOW` and `COUNTRY` for every advertiser, or the comparison isn't like for like.
    - Prefix unique IDs and State keys with the slug: `acme_U1`, `acme_ad_001`.
    - Keep each Jev batch to one advertiser.
@@ -219,7 +222,8 @@ Thought leader: =COUNTIFS(Ads!B:B, A3, Ads!I:I, "thought_leader", Ads!N:N, $B$1)
 - Answers under 60% confidence can flip between runs. Treat them as ties.
 - Scrub UI labels before sending, or they skew the answers.
 - Go slowly: one page at a time, with pauses. A 429 means wait, not retry.
-- In the final output, report the "N ads match" count, the number loaded, and the number kept after filtering, for every advertiser.
+- In the final output, report the "N ads match" count, the number loaded, the number dropped by the filter, and the number kept, for every advertiser.
+- Filter and number the competitor's ads before applying any scope or dedupe, and verify every kept ad on its own detail page.
 - In multi-advertiser mode, never compare advertisers labeled with different criteria sets, windows, or countries, or in different passes.
 
 ## Scaling
