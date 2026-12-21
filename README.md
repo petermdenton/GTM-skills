@@ -10,7 +10,7 @@ GTM skills for core workflows. One folder per skill. Each skill is a `SKILL.md` 
 - [linkedin-video-audiences](linkedin-video-audiences/SKILL.md) — Build and verify LinkedIn Campaign Manager video-retargeting audiences separated by positioning theme.
 - [cold-email-volume](cold-email-volume/SKILL.md) — Inbox math, list capacity, provider splits, copy rules, inbox health, and reply triage for high-volume B2B cold email.
 - [competitor-meta-ads-jev](competitor-meta-ads-jev/SKILL.md) — Classify active Meta ads by hook, format, and template with Jev (TypeSafe), from Page IDs or industry keyword searches, keeping full copy, CTAs, and URLs.
-- [competitor-linkedin-ads-jev](competitor-linkedin-ads-jev/SKILL.md) — The LinkedIn version: classify one or more competitors' recent LinkedIn ads by hook and creative style with Jev, next to LinkedIn's own format label.
+- [competitor-linkedin-ads-jev](competitor-linkedin-ads-jev/SKILL.md) — The LinkedIn version: classify one or more competitors' LinkedIn ads by hook and creative style with Jev. For EU and Brazil ads, a reach mode pulls each ad's impressions, country split, and targeting (scripts included) to show what people saw most.
 
 ## Pipeline
 
